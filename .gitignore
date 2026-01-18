@@ -3,8 +3,10 @@
 .env.local
 .env.production.local
 .env.test.local
+.env.*.local
 .envrc
 .eslintcache
+excalidraw-app/.env.local
 .history
 .idea
 .vercel

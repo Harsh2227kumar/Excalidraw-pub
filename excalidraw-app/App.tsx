@@ -1,3 +1,4 @@
+
 import {
   Excalidraw,
   LiveCollaborationTrigger,
@@ -146,6 +147,12 @@ import { ExcalidrawPlusPromoBanner } from "./components/ExcalidrawPlusPromoBanne
 import { AppSidebar } from "./components/AppSidebar";
 
 import type { CollabAPI } from "./collab/Collab";
+import { useAuth } from "./auth/AuthContext";
+import { Login } from "./pages/Login";
+import { Register } from "./pages/Register";
+import { ForgotPassword } from "./pages/ForgotPassword";
+import { saveDrawingToSupabase } from "./data/supabase-drawings";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 polyfill();
 
@@ -371,6 +378,8 @@ const initializeScene = async (opts: {
 const ExcalidrawWrapper = () => {
   const [errorMessage, setErrorMessage] = useState("");
   const isCollabDisabled = isRunningInIframe();
+  const { user } = useAuth();
+  const currentDrawingIdRef = useRef<string | null>(null);
 
   const { editorTheme, appTheme, setAppTheme } = useHandleAppTheme();
 
@@ -655,6 +664,36 @@ const ExcalidrawWrapper = () => {
     };
   }, [excalidrawAPI]);
 
+  // Debounced function to save to Supabase
+  const saveToSupabaseDebounced = useRef(
+    debounce(async (
+      elements: readonly OrderedExcalidrawElement[],
+      appState: AppState,
+      files: BinaryFiles,
+      userId: string,
+    ) => {
+      try {
+        const result = await saveDrawingToSupabase(
+          userId,
+          elements,
+          appState,
+          files,
+          currentDrawingIdRef.current || undefined,
+        );
+        
+        if (result.id && !currentDrawingIdRef.current) {
+          currentDrawingIdRef.current = result.id;
+        }
+        
+        if (result.error) {
+          console.error('Error saving to Supabase:', result.error);
+        }
+      } catch (error) {
+        console.error('Error in saveToSupabaseDebounced:', error);
+      }
+    }, 1000) // Debounce for 1 second
+  ).current;
+
   const onChange = (
     elements: readonly OrderedExcalidrawElement[],
     appState: AppState,
@@ -662,6 +701,11 @@ const ExcalidrawWrapper = () => {
   ) => {
     if (collabAPI?.isCollaborating()) {
       collabAPI.syncElements(elements);
+    }
+
+    // Save to Supabase if user is authenticated
+    if (user?.id) {
+      saveToSupabaseDebounced(elements, appState, files, user.id);
     }
 
     // this check is redundant, but since this is a hot path, it's best
@@ -1197,18 +1241,47 @@ const ExcalidrawWrapper = () => {
 };
 
 const ExcalidrawApp = () => {
+  const { user, loading } = useAuth();
+  const location = useLocation();
   const isCloudExportWindow =
     window.location.pathname === "/excalidraw-plus-export";
+  
   if (isCloudExportWindow) {
     return <ExcalidrawPlusIframeExport />;
   }
 
+  // Show loading spinner while checking authentication
+  if (loading) {
+    return (
+      <div className="auth-loading">
+        <div className="spinner-large"></div>
+        <p>Loading...</p>
+      </div>
+    );
+  }
+
+  // If user is authenticated, show Excalidraw (protected route)
+  if (user) {
+    return (
+      <TopErrorBoundary>
+        <Provider store={appJotaiStore}>
+          <ExcalidrawWrapper />
+        </Provider>
+      </TopErrorBoundary>
+    );
+  }
+
+  // If not authenticated, show auth pages (login, register, forgot-password)
   return (
-    <TopErrorBoundary>
-      <Provider store={appJotaiStore}>
-        <ExcalidrawWrapper />
-      </Provider>
-    </TopErrorBoundary>
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route 
+        path="*" 
+        element={<Navigate to="/login" state={{ from: location }} replace />} 
+      />
+    </Routes>
   );
 };
 
