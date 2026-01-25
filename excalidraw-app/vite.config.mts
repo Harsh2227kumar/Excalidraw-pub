@@ -82,6 +82,10 @@ export default defineConfig(({ mode }) => {
           find: /^@excalidraw\/utils\/(.*?)/,
           replacement: path.resolve(__dirname, "../packages/utils/src/$1"),
         },
+        {
+          find: "excalidraw-app/app-jotai",
+          replacement: path.resolve(__dirname, "./app-jotai.ts"),
+        },
       ],
     },
     build: {
