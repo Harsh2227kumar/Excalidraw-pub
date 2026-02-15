@@ -15,6 +15,8 @@ import { isExcalidrawPlusSignedUser } from "../app_constants";
 
 import { saveDebugState } from "./DebugCanvas";
 
+import { useAuth } from "../auth/AuthContext";
+
 export const AppMainMenu: React.FC<{
   onCollabDialogOpen: () => any;
   isCollaborating: boolean;
@@ -23,6 +25,7 @@ export const AppMainMenu: React.FC<{
   setTheme: (theme: Theme | "system") => void;
   refresh: () => void;
 }> = React.memo((props) => {
+  const { user, signOut } = useAuth();
   return (
     <MainMenu>
       <MainMenu.DefaultItems.LoadScene />
@@ -42,23 +45,30 @@ export const AppMainMenu: React.FC<{
       <MainMenu.Separator />
       <MainMenu.ItemLink
         icon={ExcalLogo}
-        href={`${
-          import.meta.env.VITE_APP_PLUS_LP
-        }/plus?utm_source=excalidraw&utm_medium=app&utm_content=hamburger`}
+        href={`${import.meta.env.VITE_APP_PLUS_LP
+          }/plus?utm_source=excalidraw&utm_medium=app&utm_content=hamburger`}
         className=""
       >
         Excalidraw+
       </MainMenu.ItemLink>
       <MainMenu.DefaultItems.Socials />
-      <MainMenu.ItemLink
-        icon={loginIcon}
-        href={`${import.meta.env.VITE_APP_PLUS_APP}${
-          isExcalidrawPlusSignedUser ? "" : "/sign-up"
-        }?utm_source=signin&utm_medium=app&utm_content=hamburger`}
-        className="highlighted"
-      >
-        {isExcalidrawPlusSignedUser ? "Sign in" : "Sign up"}
-      </MainMenu.ItemLink>
+      {user ? (
+        <MainMenu.Item
+          icon={loginIcon}
+          onClick={signOut}
+          className="highlighted"
+        >
+          Sign out
+        </MainMenu.Item>
+      ) : (
+        <MainMenu.ItemLink
+          icon={loginIcon}
+          href="/login"
+          className="highlighted"
+        >
+          Sign in
+        </MainMenu.ItemLink>
+      )}
       {isDevEnv() && (
         <MainMenu.Item
           icon={eyeIcon}

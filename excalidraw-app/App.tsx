@@ -139,6 +139,10 @@ import DebugCanvas, {
   loadSavedDebugState,
 } from "./components/DebugCanvas";
 import { AIComponents } from "./components/AI";
+import {
+  loadUserDrawingsFromSupabase,
+  loadDrawingFromSupabase,
+} from "./data/supabase-drawings";
 import { ExcalidrawPlusIframeExport } from "./ExcalidrawPlusIframeExport";
 
 import "./index.scss";
@@ -365,11 +369,11 @@ const initializeScene = async (opts: {
   } else if (scene) {
     return isExternalScene && jsonBackendMatch
       ? {
-          scene,
-          isExternalScene,
-          id: jsonBackendMatch[1],
-          key: jsonBackendMatch[2],
-        }
+        scene,
+        isExternalScene,
+        id: jsonBackendMatch[1],
+        key: jsonBackendMatch[2],
+      }
       : { scene, isExternalScene: false };
   }
   return { scene: null, isExternalScene: false };
@@ -680,19 +684,71 @@ const ExcalidrawWrapper = () => {
           files,
           currentDrawingIdRef.current || undefined,
         );
-        
+
         if (result.id && !currentDrawingIdRef.current) {
           currentDrawingIdRef.current = result.id;
         }
-        
+
         if (result.error) {
           console.error('Error saving to Supabase:', result.error);
         }
       } catch (error) {
-        console.error('Error in saveToSupabaseDebounced:', error);
+        console.error("Error in saveToSupabaseDebounced:", error);
       }
     }, 1000) // Debounce for 1 second
   ).current;
+
+  const [isLoadingUserDrawings, setIsLoadingUserDrawings] = useState(false);
+
+  useEffect(() => {
+    const syncUserDrawings = async () => {
+      if (!user) {
+        // User logged out, reset current drawing ID
+        currentDrawingIdRef.current = null;
+        return;
+      }
+
+      setIsLoadingUserDrawings(true);
+      try {
+        // Load user's drawings
+        const { data: drawings } = await loadUserDrawingsFromSupabase(user.id);
+
+        if (drawings && drawings.length > 0) {
+          // Load the most recent drawing
+          const mostRecentDrawing = drawings[0];
+          const { data: fullDrawing } = await loadDrawingFromSupabase(
+            mostRecentDrawing.id,
+            user.id
+          );
+
+          if (fullDrawing && fullDrawing.data && excalidrawAPI) {
+            // Update scene with loaded data
+            const loadedElements = fullDrawing.data.elements || [];
+            const loadedAppState = fullDrawing.data.appState || {};
+
+            excalidrawAPI.updateScene({
+              elements: restoreElements(loadedElements, null),
+              appState: restoreAppState(loadedAppState, null),
+              captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+            });
+
+            // Set current drawing ID so updates save to this record
+            currentDrawingIdRef.current = fullDrawing.id;
+          }
+        } else {
+          // No drawings found for this user, we can treat the current canvas as a new drawing
+          // effectively starting fresh or keeping local state as "new"
+          currentDrawingIdRef.current = null;
+        }
+      } catch (error) {
+        console.error("Error syncing user drawings:", error);
+      } finally {
+        setIsLoadingUserDrawings(false);
+      }
+    };
+
+    syncUserDrawings();
+  }, [user, excalidrawAPI]);
 
   const onChange = (
     elements: readonly OrderedExcalidrawElement[],
@@ -844,8 +900,7 @@ const ExcalidrawWrapper = () => {
     keywords: ["plus", "cloud", "server"],
     perform: () => {
       window.open(
-        `${
-          import.meta.env.VITE_APP_PLUS_LP
+        `${import.meta.env.VITE_APP_PLUS_LP
         }/plus?utm_source=excalidraw&utm_medium=app&utm_content=command_palette`,
         "_blank",
       );
@@ -867,8 +922,7 @@ const ExcalidrawWrapper = () => {
     ],
     perform: () => {
       window.open(
-        `${
-          import.meta.env.VITE_APP_PLUS_APP
+        `${import.meta.env.VITE_APP_PLUS_APP
         }?utm_source=excalidraw&utm_medium=app&utm_content=command_palette`,
         "_blank",
       );
@@ -895,27 +949,27 @@ const ExcalidrawWrapper = () => {
               onExportToBackend,
               renderCustomUI: excalidrawAPI
                 ? (elements, appState, files) => {
-                    return (
-                      <ExportToExcalidrawPlus
-                        elements={elements}
-                        appState={appState}
-                        files={files}
-                        name={excalidrawAPI.getName()}
-                        onError={(error) => {
-                          excalidrawAPI?.updateScene({
-                            appState: {
-                              errorMessage: error.message,
-                            },
-                          });
-                        }}
-                        onSuccess={() => {
-                          excalidrawAPI.updateScene({
-                            appState: { openDialog: null },
-                          });
-                        }}
-                      />
-                    );
-                  }
+                  return (
+                    <ExportToExcalidrawPlus
+                      elements={elements}
+                      appState={appState}
+                      files={files}
+                      name={excalidrawAPI.getName()}
+                      onError={(error) => {
+                        excalidrawAPI?.updateScene({
+                          appState: {
+                            errorMessage: error.message,
+                          },
+                        });
+                      }}
+                      onSuccess={() => {
+                        excalidrawAPI.updateScene({
+                          appState: { openDialog: null },
+                        });
+                      }}
+                    />
+                  );
+                }
                 : undefined,
             },
           },
@@ -1179,11 +1233,11 @@ const ExcalidrawWrapper = () => {
             },
             ...(isExcalidrawPlusSignedUser
               ? [
-                  {
-                    ...ExcalidrawPlusAppCommand,
-                    label: "Sign in / Go to Excalidraw+",
-                  },
-                ]
+                {
+                  ...ExcalidrawPlusAppCommand,
+                  label: "Sign in / Go to Excalidraw+",
+                },
+              ]
               : [ExcalidrawPlusCommand, ExcalidrawPlusAppCommand]),
 
             {
@@ -1245,7 +1299,7 @@ const ExcalidrawApp = () => {
   const location = useLocation();
   const isCloudExportWindow =
     window.location.pathname === "/excalidraw-plus-export";
-  
+
   if (isCloudExportWindow) {
     return <ExcalidrawPlusIframeExport />;
   }
@@ -1277,9 +1331,9 @@ const ExcalidrawApp = () => {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route 
-        path="*" 
-        element={<Navigate to="/login" state={{ from: location }} replace />} 
+      <Route
+        path="*"
+        element={<Navigate to="/login" state={{ from: location }} replace />}
       />
     </Routes>
   );
